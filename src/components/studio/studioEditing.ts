@@ -4,10 +4,10 @@ import { ensureLayer } from "@/game/customFeatures";
 
 export type Tool = "select" | "landmass" | "pan" | "country" | "fill" | "neutral" | "land" | "sea" | "deleteLand" | "capital" | "pick"
   | "biome" | "mountain" | "hills" | "pass" | "river" | "ford" | "bridge"
-  | "smooth" | "island" | "road" | "eraseRoad" | "city" | "fort" | "silo" | "sam" | "remove";
+  | "smooth" | "island" | "road" | "eraseRoad" | "city" | "fort" | "silo" | "sam" | "airport" | "remove";
 export type PaintLayer = "cells" | "biomes" | "mountains" | "roads";
 export const BRUSH_TOOLS = new Set<Tool>(["country", "neutral", "land", "sea", "biome", "mountain", "hills", "pass", "smooth", "road", "eraseRoad", "island"]);
-export const CLICK_TOOLS = new Set<Tool>(["pan", "pick", "capital", "fill", "deleteLand", "ford", "bridge", "city", "fort", "silo", "sam", "remove", "island"]);
+export const CLICK_TOOLS = new Set<Tool>(["pan", "pick", "capital", "fill", "deleteLand", "ford", "bridge", "city", "fort", "silo", "sam", "airport", "remove", "island"]);
 
 export interface PaintOptions {
   tool: Tool;

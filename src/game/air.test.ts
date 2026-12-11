@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { AIR, airEra, airMult, airPower, buildAirport, setAirPatrol } from "./air";
+import { AIR, airEra, airMult, airPower, buildAirport, planesOf, setAirPatrol } from "./air";
 import type { GameState } from "./state";
 
 /** Two countries on a 100-wide strip: 0 owns the left half, 1 the right. Each starts with one airfield unless told otherwise. */
@@ -28,7 +28,7 @@ describe("air support", () => {
     expect(airPower(s, 0)).toBe(0);
     expect(airMult(s, 0, 1)).toBe(1);
   });
-  it("an airport costs 15k troops and stops at 8", () => {
+  it("an airport costs 15k troops and stops at 10", () => {
     const s = st("1960-01-01", 900, 100, 5, false), e = s.empires[0]!;
     e.troops = 1000;
     expect(typeof buildAirport(s, 0)).toBe("number");
@@ -36,11 +36,11 @@ describe("air support", () => {
     expect(e.airports).toHaveLength(1);
     expect(s.goods.stock.steel[0]).toBe(1000 - 20);
     expect(s.treasury.coins[0]).toBe(1000 - 60);
-    for (let i = 1; i < 8; i++) expect(typeof buildAirport(s, 0)).toBe("number");
-    expect(e.airports).toHaveLength(8);
-    expect(buildAirport(s, 0)).toBe("Max 8 airports");
-    expect(e.troops).toBe(1000 - 8 * 15);
-    expect(s.goods.stock.steel[0]).toBe(1000 - 8 * 20);
+    for (let i = 1; i < 10; i++) expect(typeof buildAirport(s, 0)).toBe("number");
+    expect(e.airports).toHaveLength(10);
+    expect(buildAirport(s, 0)).toBe("Max 10 airports");
+    expect(e.troops).toBe(1000 - 10 * 15);
+    expect(s.goods.stock.steel[0]).toBe(1000 - 10 * 20);
     e.troops = 14; e.airports = [];
     expect(typeof buildAirport(s, 0)).toBe("string");
   });
@@ -62,5 +62,14 @@ describe("air support", () => {
     expect(airMult(t, 0, 1)).toBeLessThan(before + 1e-9);
     expect(setAirPatrol(t, 0, -1)).toBe("Air force on general cover");
     expect(t.empires[0]!.airPatrol).toBeUndefined();
+  });
+  it("a runway can be placed on any own cell, never on foreign land, and fields 3 planes", () => {
+    const s = st("1960-01-01", 900, 100, 5, false);
+    s.empires[0]!.troops = 1000;
+    expect(buildAirport(s, 0, 5 * 100 + 80)).toBe("Place the runway on your own land");
+    expect(buildAirport(s, 0, 5 * 100 + 3)).toBe(5 * 100 + 3);
+    expect(buildAirport(s, 0, 5 * 100 + 3)).toBe("A runway is already there");
+    expect(planesOf(s, 0)).toBe(3);
+    expect(planesOf(s, 1)).toBe(0);
   });
 });

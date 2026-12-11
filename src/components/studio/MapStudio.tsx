@@ -1,7 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Maximize2, MousePointer2, ArrowLeft, ArrowLeftRight, Building2, ChevronDown, Download, Eraser, Flag, Footprints, Globe2, Hand, Leaf, Mountain, MoreHorizontal, MoreVertical, PaintBucket, Paintbrush,
-  PanelRightClose, PanelRightOpen, Pipette, Play, Plus, Radar, Redo2, Rocket, Route, Settings2, Shield, Star, Trash2, Triangle, Undo2, Upload, Users, Waves, FolderOpen, Palette, Wand2,
+  PanelRightClose, PanelRightOpen, Pipette, Plane, Play, Plus, Radar, Redo2, Rocket, Route, Settings2, Shield, Star, Trash2, Triangle, Undo2, Upload, Users, Waves, FolderOpen, Palette, Wand2,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Slider } from "@/components/ui/slider";
@@ -81,6 +81,7 @@ const TOOLS: { id: Tool; label: string; icon: typeof Hand; tip: string }[] = [
   { id: "fort", label: "Build fort", icon: Shield, tip: "Tap a country's land to fortify it; tap again to upgrade to level 5" },
   { id: "silo", label: "Missile silo", icon: Rocket, tip: "Place a working missile launch site on a country's land" },
   { id: "sam", label: "SAM site", icon: Radar, tip: "Place working radar and air defence on a country's land" },
+  { id: "airport", label: "Runway", icon: Plane, tip: "Place a runway anywhere on a country's land — three planes each, up to 10 per country" },
   { id: "remove", label: "Remove feature", icon: Trash2, tip: "Tap a city, fort, weapon site, river or bridge to remove it" },
 ];
 /** Phone toolbar: the everyday tools stay one tap away, the rest sit behind "More". */
@@ -310,6 +311,7 @@ export function MapStudio({ onClose, onPlay, initialMap }: { onClose: () => void
     }
     const owner = map.cells[cell];
     if (owner < 0) { setHint("Place this on a country's land"); return; }
+    if (kind === "airport" && (map.sites ?? []).filter((s) => s.kind === "airport" && s.cell !== cell && map.cells[s.cell] === owner).length >= 10) { setHint("This country already has 10 runways"); return; }
     if (kind === "city" && (map.countries[owner].capital === cell || map.cities?.some((c) => c.cell === cell))) { setHint("Choose a different cell — that one already has a city"); return; }
     mutate((m) => {
       if (kind === "city") {
@@ -503,6 +505,7 @@ export function MapStudio({ onClose, onPlay, initialMap }: { onClose: () => void
                     <dt className="text-muted-foreground">Countries</dt><dd>{counts.filter((n) => n > 0).length} with land</dd>
                     <dt className="text-muted-foreground">Colonies</dt><dd>{map.countries.filter((c) => c.colonyOf !== undefined).length}</dd>
                     <dt className="text-muted-foreground">Unclaimed</dt><dd>{(((landTotal - counts.reduce((a, b) => a + b, 0)) / landTotal) * 100).toFixed(0)}% of land</dd>
+                    <dt className="text-muted-foreground">Runways</dt><dd>{map.sites?.filter((s) => s.kind === "airport").length ?? 0}</dd>
                     <dt className="text-muted-foreground">Rivers / fords</dt><dd>{map.rivers?.length ?? 0} / {map.rivers?.reduce((n, r) => n + r.fords.length, 0) ?? 0}</dd>
                     <dt className="text-muted-foreground">Cities / forts</dt><dd>{map.cities?.length ?? 0} / {map.forts?.length ?? 0}</dd>
                     <dt className="text-muted-foreground">Silos / SAMs</dt><dd>{map.sites?.filter((s) => s.kind === "silo").length ?? 0} / {map.sites?.filter((s) => s.kind === "sam").length ?? 0}</dd>
@@ -521,7 +524,7 @@ export function MapStudio({ onClose, onPlay, initialMap }: { onClose: () => void
 
   const secondary = TOOLS.filter((t) => !PRIMARY_TOOLS.has(t.id));
   const secondaryActive = !PRIMARY_TOOLS.has(tool);
-  const showsCountry = tool === "country" || tool === "fill" || tool === "capital" || tool === "city" || tool === "fort" || tool === "silo" || tool === "sam" || (tool === "land" && landJoins);
+  const showsCountry = tool === "country" || tool === "fill" || tool === "capital" || tool === "city" || tool === "fort" || tool === "silo" || tool === "sam" || tool === "airport" || (tool === "land" && landJoins);
   const statusText = saved === "saved" ? "Saved" : saved === "saving" ? "Saving…" : "Unsaved";
   const surfaceProps: StudioSurfaceProps = {
     map, ground: loaded.ground, revision, labelsRev, tool, brushSize, selected, landJoins, biome, bridgeStart, allied: tab === "alliances",

@@ -12,7 +12,7 @@ import type { Selection, SelectionTransform } from "@/game/customSelection";
 import { studioPalette, studioPixel, type Rgb } from "./studioColor";
 
 export type { Tool } from "./studioEditing";
-export type PlacementTool = "city" | "fort" | "silo" | "sam" | "ford" | "bridge" | "remove" | "island";
+export type PlacementTool = "city" | "fort" | "silo" | "sam" | "airport" | "ford" | "bridge" | "remove" | "island";
 
 export interface StudioSurfaceProps {
   map: CustomMapData;
@@ -160,7 +160,7 @@ export function StudioCanvas(p: Props) {
     const v = map.cells[i];
     if (tool === "pick" || tool === "pan") { onSelect(v >= 0 ? v : null); return; }
     if (tool === "capital") { if (v < 0) { onHint("Place a capital on a country's land"); return; } onCapital(v, i); return; }
-    if (["city", "fort", "silo", "sam", "ford", "bridge", "remove", "island"].includes(tool)) { onPlace(tool as Parameters<Props["onPlace"]>[0], i); return; }
+    if (["city", "fort", "silo", "sam", "airport", "ford", "bridge", "remove", "island"].includes(tool)) { onPlace(tool as Parameters<Props["onPlace"]>[0], i); return; }
     const rec = new Map<number, number>(), record = (k: number, before: number) => { rec.set(k, before); };
     if (tool === "fill") {
       if (selected === null) { onHint("Select or create a country first"); return; }
@@ -262,6 +262,8 @@ export function StudioCanvas(p: Props) {
           {(map.forts ?? []).filter((c) => map.cells[c.cell] >= 0).map((c, i) => { const q = point(c.cell), r = 4 / k; return <g key={`fort${i}`} stroke="#fff1c7" strokeWidth={1.4 / k}><line x1={q.x - r} y1={q.y - r} x2={q.x + r} y2={q.y + r} /><line x1={q.x + r} y1={q.y - r} x2={q.x - r} y2={q.y + r} /><text x={q.x + r} y={q.y - r} fontSize={6 / k} fill="#fff">{c.level}</text></g>; })}
           {(map.sites ?? []).filter((c) => map.cells[c.cell] >= 0).map((c, i) => { const q = point(c.cell), r = 4.5 / k; return c.kind === "silo"
             ? <polygon key={`site${i}`} points={`${q.x},${q.y - r} ${q.x + r},${q.y + r} ${q.x - r},${q.y + r}`} fill="#ff9d66" stroke="#2b211d" strokeWidth={1 / k} />
+            : c.kind === "airport"
+            ? <g key={`site${i}`} transform={`rotate(-20 ${q.x} ${q.y})`}><rect x={q.x - r * 1.8} y={q.y - r * 0.55} width={r * 3.6} height={r * 1.1} fill="#3a3d42" stroke="#f2f2f2" strokeWidth={1 / k} /><line x1={q.x - r * 1.3} y1={q.y} x2={q.x + r * 1.3} y2={q.y} stroke="#f2f2f2" strokeWidth={0.8 / k} strokeDasharray={`${1.5 / k} ${1.5 / k}`} /></g>
             : <g key={`site${i}`}><circle cx={q.x} cy={q.y} r={r} fill="#9ed8ff" stroke="#1d3344" strokeWidth={1 / k} /><circle cx={q.x} cy={q.y} r={r * 0.4} fill="#1d3344" /></g>; })}
           {p.bridgeStart !== null && (() => { const q = point(p.bridgeStart); return <circle cx={q.x} cy={q.y} r={6 / k} fill="none" stroke="#ffe1a1" strokeWidth={2 / k} />; })()}
           {hover && ["country", "neutral", "land", "sea", "biome", "mountain", "hills", "pass", "smooth", "island", "road", "eraseRoad"].includes(p.tool) && <circle cx={hover.x} cy={hover.y} r={Math.max(0.5, p.brushSize)} fill="none" stroke="#fff" strokeWidth={1.5 / k} strokeDasharray={`${4 / k} ${3 / k}`} />}

@@ -32,7 +32,7 @@ export interface CustomRiver {
 export interface CustomBridge { a: number; b: number }
 export interface CustomCity { cell: number; name: string }
 export interface CustomFort { cell: number; level: number }
-export interface CustomSite { cell: number; kind: "silo" | "sam" }
+export interface CustomSite { cell: number; kind: "silo" | "sam" | "airport" }
 
 export interface CustomMapData {
   version: 1;
@@ -384,7 +384,7 @@ export function importCustomMap(text: string): CustomMapData {
   });
   const cities = (Array.isArray(raw.cities) ? raw.cities : []).filter((c) => validCell(c.cell)).slice(0, 5000).map((c) => ({ cell: c.cell, name: String(c.name ?? "City").slice(0, 60) }));
   const forts = (Array.isArray(raw.forts) ? raw.forts : []).filter((c) => validCell(c.cell)).slice(0, 20000).map((c) => ({ cell: c.cell, level: Math.max(1, Math.min(5, c.level | 0)) }));
-  const sites = (Array.isArray(raw.sites) ? raw.sites : []).filter((c) => validCell(c.cell) && (c.kind === "silo" || c.kind === "sam")).slice(0, 5000).map((c) => ({ cell: c.cell, kind: c.kind }));
+  const sites = (Array.isArray(raw.sites) ? raw.sites : []).filter((c) => validCell(c.cell) && (c.kind === "silo" || c.kind === "sam" || c.kind === "airport")).slice(0, 5000).map((c) => ({ cell: c.cell, kind: c.kind }));
   const bridgesCustom = (Array.isArray(raw.bridgesCustom) ? raw.bridgesCustom : []).filter((c) => validCell(c.a) && validCell(c.b)).slice(0, 2000).map((c) => ({ a: c.a, b: c.b }));
   return {
     version: 1, id: newMapId(), name: String(raw.name ?? "Imported map").slice(0, 80), updated: Date.now(), w, h, cells, countries,

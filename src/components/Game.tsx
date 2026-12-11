@@ -357,6 +357,8 @@ export function Game() {
   const aimRef = useRef<false | "single" | "nuke" | "void">(false);
   const [patrolPick, setPatrolPick] = useState(false);
   const patrolRef = useRef(false);
+  const [airportPick, setAirportPick] = useState(false);
+  const airportRef = useRef(false);
   const [hover, setHover] = useState<{ x: number; y: number; label: string; color: string } | null>(null);
   const [god, setGod] = useState(false);
   const [godWarSecs, setGodWarSecs] = useState(60);
@@ -1104,6 +1106,12 @@ export function Game() {
         // Instant overlay-only feedback; the marker times out, the mirrored world is never touched.
         const mark = (at: number, label: string) => { (ui.pending ??= []).push({ cell: at, target: -1, sea: false, at: performance.now(), fronts: Infinity, label }); };
         const owner = g.owner[cell];
+        if (airportRef.current) {
+          if (owner !== meRef.current) { setMsg("Place the runway on your own land"); return; }
+          airportRef.current = false; setAirportPick(false);
+          mark(cell, "Runway ordered"); session.send({ type: "airport", cell }); setMsg("Runway ordered");
+          return;
+        }
         if (patrolRef.current) {
           patrolRef.current = false; setPatrolPick(false);
           session.send({ type: "airPatrol", ...(owner >= 0 && owner !== meRef.current ? { cell } : {}) });
@@ -1136,6 +1144,12 @@ export function Game() {
       // Apply local orders to the visible world before the warm worker adopts it. No click can be
       // overwritten by an already in-flight background snapshot.
       restartSolo();
+      if (airportRef.current && g.phase === "play") {
+        const r = buildAirport(g, 0, cell);
+        if (typeof r !== "string") { airportRef.current = false; setAirportPick(false); }
+        const text = typeof r === "string" ? r : "Runway built — 3 planes stationed"; setMsg(text); toast(text);
+        return;
+      }
       if (patrolRef.current && g.phase === "play") {
         const o = g.owner[cell] ?? -1;
         const r = setAirPatrol(g, 0, o >= 0 && o !== 0 ? cell : -1);
@@ -1686,8 +1700,8 @@ export function Game() {
             <button disabled={phase !== "play"} onClick={() => { const g = gameRef.current; if (!g) return; if (onlineRef.current) { onlineRef.current.send({ type: "city" }); return; } const n = foundTown(g, 0); toast(n ? `Founded ${n}` : (g.empires[0]?.troops ?? 0) < CONFIG.townCost ? `Need ${(CONFIG.townCost * 1000).toLocaleString("en-US")} troops` : constructionBlock(g, 0, CONFIG.goods.citySteel, CONFIG.goods.cityDollars) ?? "No free room for a city"); }} className="truncate rounded-md border border-border px-1.5 py-1 text-[10px] font-semibold uppercase tracking-wide hover:text-primary disabled:opacity-40">City ({(CONFIG.townCost * 1000).toLocaleString("en-US")})</button>
             <button disabled={phase !== "play"} onClick={() => { const g = gameRef.current; if (!g) return; if (onlineRef.current) { onlineRef.current.send({ type: "silo" }); return; } const r = buildSilo(g, 0); toast(typeof r === "string" ? r : "Silo built"); }} className="truncate rounded-md border border-border px-1.5 py-1 text-[10px] font-semibold uppercase tracking-wide hover:text-primary disabled:opacity-40">Silo ({(CONFIG.missiles.siloCost * 1000).toLocaleString("en-US")})</button>
             <button disabled={phase !== "play"} onClick={() => { const g = gameRef.current; if (!g) return; if (onlineRef.current) { onlineRef.current.send({ type: "sam" }); return; } const r = buildSam(g, 0); toast(typeof r === "string" ? r : "SAM site built"); }} className="truncate rounded-md border border-border px-1.5 py-1 text-[10px] font-semibold uppercase tracking-wide hover:text-primary disabled:opacity-40">SAM ({(CONFIG.missiles.samCost * 1000).toLocaleString("en-US")})</button>
-            <button disabled={phase !== "play"} onClick={() => { const g = gameRef.current; if (!g) return; if (onlineRef.current) { onlineRef.current.send({ type: "airport" }); return; } const r = buildAirport(g, 0); toast(typeof r === "string" ? r : "Airport built"); }} title={`${(AIR.airportCost * 1000).toLocaleString("en-US")} troops + steel and coins · from ${AIR.firstYear}`} className="truncate rounded-md border border-border px-1.5 py-1 text-[10px] font-semibold uppercase tracking-wide hover:text-primary disabled:opacity-40">Airport ({gameRef.current ? airportsOf(gameRef.current, onlineRef.current ? meRef.current : 0).length : 0}/{AIR.airportMax})</button>
-            <button disabled={phase !== "play"} aria-pressed={patrolPick} onClick={() => { const next = !patrolPick; patrolRef.current = next; setPatrolPick(next); if (next) { aimRef.current = false; uiRef.current.aim = null; setAiming(false); toast("Tap enemy land to focus your air force · tap your own land for general cover"); } }} className={`truncate rounded-md border px-1.5 py-1 text-[10px] font-semibold uppercase tracking-wide disabled:opacity-40 ${patrolPick ? "border-primary bg-primary text-primary-foreground" : "border-border hover:text-primary"}`}>{patrolPick ? "Cancel patrol" : "Air patrol"}</button>
+            <button disabled={phase !== "play"} aria-pressed={airportPick} onClick={() => { const next = !airportPick; airportRef.current = next; setAirportPick(next); if (next) { patrolRef.current = false; setPatrolPick(false); aimRef.current = false; uiRef.current.aim = null; setAiming(false); toast("Tap anywhere on your own land to build a runway"); } }} title={`${(AIR.airportCost * 1000).toLocaleString("en-US")} troops + steel and coins · from ${AIR.firstYear} · ${AIR.planesPerRunway} planes per runway`} className={`truncate rounded-md border px-1.5 py-1 text-[10px] font-semibold uppercase tracking-wide disabled:opacity-40 ${airportPick ? "border-primary bg-primary text-primary-foreground" : "border-border hover:text-primary"}`}>{airportPick ? "Cancel runway" : `Runway (${gameRef.current ? airportsOf(gameRef.current, onlineRef.current ? meRef.current : 0).length : 0}/${AIR.airportMax})`}</button>
+            <button disabled={phase !== "play"} aria-pressed={patrolPick} onClick={() => { const next = !patrolPick; patrolRef.current = next; setPatrolPick(next); if (next) { airportRef.current = false; setAirportPick(false); aimRef.current = false; uiRef.current.aim = null; setAiming(false); toast("Tap enemy land to focus your air force · tap your own land for general cover"); } }} className={`truncate rounded-md border px-1.5 py-1 text-[10px] font-semibold uppercase tracking-wide disabled:opacity-40 ${patrolPick ? "border-primary bg-primary text-primary-foreground" : "border-border hover:text-primary"}`}>{patrolPick ? "Cancel patrol" : "Air patrol"}</button>
             <button disabled={phase !== "play" || (aiming !== "single" && (snap?.troops ?? 0) < CONFIG.missiles.cost)} aria-pressed={aiming === "single"} onClick={() => { const next = aiming === "single" ? false : "single" as const; aimRef.current = next; uiRef.current.aim = null; setAiming(next); if (next) toast("Tap the map to choose a missile target"); }} className={`truncate rounded-md border px-1.5 py-1 text-[10px] font-semibold uppercase tracking-wide disabled:opacity-40 ${aiming === "single" ? "border-primary bg-primary text-primary-foreground" : "border-border hover:text-primary"}`}>{aiming === "single" ? "Cancel aim" : `Missile (${(CONFIG.missiles.cost * 1000).toLocaleString("en-US")})`}</button>
             <Button variant={aiming === "nuke" ? "default" : "outline"} disabled={phase !== "play" || (aiming !== "nuke" && (snap?.troops ?? 0) < CONFIG.missiles.nukeCost)} aria-pressed={aiming === "nuke"} onClick={() => {
               const g = gameRef.current;

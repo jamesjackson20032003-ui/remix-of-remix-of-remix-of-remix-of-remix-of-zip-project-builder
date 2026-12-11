@@ -401,7 +401,11 @@ export function createGame(t: Terrain, sc: Scenario): GameState {
       for (const f of forts) s.fort[f.cell] = Math.max(1, Math.min(5, f.level | 0));
     }
     const sites = (sc.custom.sites ?? []).filter((site) => s.owner[site.cell] >= 0 && t.terrain[site.cell] === LAND);
-    if (sites.length) s.missiles = {
+    for (const site of sites) if (site.kind === "airport") {
+      const e = s.empires[s.owner[site.cell] ?? -1];
+      if (e && (e.airports?.length ?? 0) < 10 && !e.airports?.includes(site.cell)) (e.airports ??= []).push(site.cell);
+    }
+    if (sites.some((site) => site.kind !== "airport")) s.missiles = {
       inFlight: [], craters: [], nextId: 1, lastLaunch: new Map(),
       silos: sites.filter((site) => site.kind === "silo").map((site) => ({ cell: site.cell, owner: s.owner[site.cell], next: 0 })),
       sams: sites.filter((site) => site.kind === "sam").map((site) => ({ cell: site.cell, owner: s.owner[site.cell], next: 0 })),

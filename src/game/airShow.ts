@@ -1,6 +1,7 @@
 import type { GameState } from "./state";
-import { airEra, airPower, airportsOf } from "./air";
+import { AIR, airEra, airPower, airportsOf } from "./air";
 import { yearOf } from "./leaderNames";
+import { F35_SPRITE } from "./f35Sprite";
 
 /** Render-only air war: squadrons fly from capitals to fronts and dogfight there. Never touches sim state. */
 const MAX_FRONTS = 10;
@@ -56,63 +57,171 @@ function plane(ctx: CanvasRenderingContext2D, x: number, y: number, ang: number,
   ctx.restore();
 }
 
-/** Draws sorties and dogfights; `now` (ms) drives everything, so frames are deterministic per wall clock. */
+
+let f35: HTMLImageElement | null = null;
+function sprite(): HTMLImageElement | null {
+  if (!f35 && typeof Image !== "undefined") { f35 = new Image(); f35.src = F35_SPRITE; }
+  return f35 && f35.complete && f35.naturalWidth ? f35 : null;
+}
+
+const OUT = 0, FIGHT = 1, HOME = 2, DOWN = 3, GROUND = 4, RUNWAY = -0.35, MAX_JETS = 150, MAX_PER_FRONT = 12;
+interface Jet { key: number; side: number; foe: number; home: number; x: number; y: number; h: number; v: number; bank: number; mode: number; t: number; fx: number; fy: number; tx: number; ty: number; bombs: number; cool: number; burst: number; gap: number; bomber: boolean; retire: boolean }
+interface Shot { x: number; y: number; vx: number; vy: number; life: number }
+interface Bomb { x: number; y: number; vx: number; vy: number; life: number }
+interface Blast { x: number; y: number; age: number }
+interface Show { last: number; sync: number; jets: Jet[]; shots: Shot[]; bombs: Bomb[]; blasts: Blast[] }
+const shows = new WeakMap<GameState, Show>();
+
+/** Keeps the roster at three aircraft per operational runway, shared between the country's active fronts. */
+function syncRoster(s: GameState, show: Show) {
+  const fronts = airFronts(s), w = s.t.w, per = new Map<number, number>();
+  for (const fr of fronts) { per.set(fr.a, (per.get(fr.a) ?? 0) + 1); per.set(fr.b, (per.get(fr.b) ?? 0) + 1); }
+  const want = new Map<number, { side: number; foe: number; n: number; fx: number; fy: number; ap: number[] }>();
+  let total = 0;
+  for (const fr of fronts) for (const [side, foe] of [[fr.a, fr.b], [fr.b, fr.a]] as const) {
+    if (airPower(s, side) <= 0) continue;
+    const ap = airportsOf(s, side); if (!ap.length) continue;
+    const n = Math.min(MAX_PER_FRONT, MAX_JETS - total, Math.max(1, Math.floor(ap.length * AIR.planesPerRunway / (per.get(side) ?? 1))));
+    if (n <= 0) continue;
+    total += n;
+    const pat = s.empires[side]?.airPatrol ?? -1, cell = pat >= 0 && s.owner[pat] === foe ? pat : fr.cell;
+    want.set(side * 4096 + foe, { side, foe, n, fx: (cell % w) + 0.5, fy: Math.floor(cell / w) + 0.5, ap });
+  }
+  const have = new Map<number, number>();
+  for (const j of show.jets) {
+    const q = want.get(j.key), k = have.get(j.key) ?? 0;
+    if (!q || k >= q.n) { j.retire = true; if (!q?.ap.length && !airportsOf(s, j.side).length) j.t = -1e9; continue; }
+    have.set(j.key, k + 1); j.retire = false; j.fx = q.fx; j.fy = q.fy;
+    if (s.owner[j.home] !== j.side) j.home = q.ap[0] ?? j.home;
+  }
+  for (const [key, q] of want) for (let k = have.get(key) ?? 0; k < q.n; k++) {
+    const home = q.ap[Math.floor(k / AIR.planesPerRunway) % q.ap.length] ?? q.ap[0]!;
+    show.jets.push({ key, side: q.side, foe: q.foe, home, x: (home % w) + 0.5, y: Math.floor(home / w) + 0.5, h: RUNWAY, v: 0, bank: 0, mode: GROUND, t: 0.4 + k * 0.9, fx: q.fx, fy: q.fy, tx: q.fx, ty: q.fy, bombs: 2, cool: 0, burst: 0, gap: 0, bomber: k % 3 === 2, retire: false });
+  }
+  show.jets = show.jets.filter((j) => !(j.retire && (j.mode === GROUND || j.t < -1e8)));
+}
+
+function drawJet(ctx: CanvasRenderingContext2D, j: Jet, size: number, era: number, col: string) {
+  const k = j.mode === DOWN ? Math.max(0.4, 1 - j.t * 0.35) : j.mode === GROUND ? 0.75 : 1, im = era >= 1 ? sprite() : null;
+  if (!im) { plane(ctx, j.x, j.y, j.h, size * 0.6 * k, era, col); return; }
+  ctx.save(); ctx.translate(j.x, j.y); ctx.rotate(j.h);
+  ctx.scale(size * k, size * k * (1 - 0.5 * Math.min(1, Math.abs(j.bank)))); // banking narrows the planform
+  ctx.imageSmoothingEnabled = true;
+  const ar = im.naturalHeight / im.naturalWidth;
+  ctx.drawImage(im, -1, -ar, 2, 2 * ar);
+  ctx.fillStyle = col; ctx.strokeStyle = "rgba(0,0,0,0.7)"; ctx.lineWidth = 0.05;
+  ctx.beginPath(); ctx.arc(-0.2, 0, 0.17, 0, 6.283); ctx.fill(); ctx.stroke(); // national roundel
+  ctx.restore();
+}
+
+/** Draws the air war: jets take off from runways, turn at a real turn radius, dogfight with cannon and bomb enemy land.
+ * Everything here is wall-clock presentation kept per world in a WeakMap — it never touches sim state. */
 export function drawAirWar(ctx: CanvasRenderingContext2D, s: GameState, u: number, now: number, colorOf: (id: number) => string) {
-  if (!now || s.wars.size === 0) return;
+  if (!now) return;
   const era = airEra(yearOf(s.sc.startDate) + Math.floor(s.tick / 365));
   if (era === 0) return;
-  const fronts = airFronts(s); if (!fronts.length) return;
-  const { w } = s.t, t = now / 1000, size = 5 * u, speed = era >= 1 ? 0.45 : era >= 0.8 ? 0.3 : 0.2;
-  ctx.save();
-  for (let f = 0; f < fronts.length; f++) {
-    const fr = fronts[f]!; const bx = (fr.cell % w) + 0.5, by = Math.floor(fr.cell / w) + 0.5;
-    const R = 10 * u;
-    for (const side of [fr.a, fr.b]) {
-      const pw = airPower(s, side); if (pw <= 0) continue;
-      const count = Math.max(1, Math.min(4, Math.round(Math.sqrt(pw) / 3)));
-      // An air patrol over this enemy pulls the side's sorties and dogfights to that sector.
-      const pat = s.empires[side]?.airPatrol ?? -1, onPatrol = pat >= 0 && s.owner[pat] === (side === fr.a ? fr.b : fr.a);
-      const fx = onPatrol ? (pat % w) + 0.5 : bx, fy = onPatrol ? Math.floor(pat / w) + 0.5 : by;
-      // Fly from the nearest operational airfield (capital only as a fallback).
-      let cap = s.capital[side] ?? -1, best = Infinity;
-      for (const c of airportsOf(s, side)) { const d = ((c % w) + 0.5 - fx) ** 2 + (Math.floor(c / w) + 0.5 - fy) ** 2; if (d < best) { best = d; cap = c; } }
-      const col = colorOf(side);
-      for (let k = 0; k < count; k++) {
-        const seed = f * 97 + side * 13 + k * 7, ph = hash(seed);
-        // Sortie: capital -> front, loop over front, then back.
-        if (cap >= 0) {
-          const cx = (cap % w) + 0.5, cy = Math.floor(cap / w) + 0.5, dist = Math.hypot(fx - cx, fy - cy);
-          if (dist > 4) {
-            const cycle = (t * speed * 40 / Math.max(20, dist) + ph) % 1, out = cycle < 0.5, q = out ? cycle * 2 : 2 - cycle * 2;
-            const nx = -(fy - cy) / dist, ny = (fx - cx) / dist, bow = Math.sin(q * Math.PI) * dist * 0.12 * (out ? 1 : -1);
-            const x = cx + (fx - cx) * q + nx * bow, y = cy + (fy - cy) * q + ny * bow;
-            const ang = Math.atan2(fy - cy, fx - cx) + (out ? 0 : Math.PI);
-            ctx.globalAlpha = 0.25; ctx.fillStyle = "#000"; ctx.beginPath(); ctx.ellipse(x + 2 * u, y + 3 * u, size * 0.5, size * 0.3, 0, 0, 6.283); ctx.fill(); ctx.globalAlpha = 1;
-            if (era >= 1) { ctx.strokeStyle = "rgba(255,255,255,0.35)"; ctx.lineWidth = u; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x - Math.cos(ang) * 14 * u, y - Math.sin(ang) * 14 * u); ctx.stroke(); }
-            plane(ctx, x, y, ang, size, era, col);
-          }
-        }
-        // Dogfight: pursuit circles over the front with tracer bursts.
-        const dir = side === fr.a ? 1 : -1, a0 = t * speed * 3 * dir + ph * 6.283;
-        const r = R * (0.6 + 0.4 * hash(seed + 1)), x = fx + Math.cos(a0) * r, y = fy + Math.sin(a0 * 1.3) * r * 0.7;
-        const ang = Math.atan2(dir * Math.cos(a0 * 1.3) * 1.3 * 0.7, dir * -Math.sin(a0));
-        // A cycle-local shoot-down: losing side's planes sometimes spiral down with smoke.
-        const fall = (t * 0.15 + ph) % 1, loser = airPower(s, side) < airPower(s, side === fr.a ? fr.b : fr.a);
-        if (loser && k === 0 && fall > 0.75) {
-          const p = (fall - 0.75) / 0.25, sx = x + Math.cos(t * 6) * p * 3 * u, sy = y + p * 18 * u;
-          ctx.fillStyle = "rgba(40,40,40,0.5)";
-          for (let i = 1; i <= 5; i++) { ctx.beginPath(); ctx.arc(sx - Math.cos(t * 6) * i * u, sy - i * 3 * u, (1 + i * 0.6) * u * (1 + p), 0, 6.283); ctx.fill(); }
-          if (p > 0.9) { ctx.fillStyle = "rgba(255,150,40,0.85)"; ctx.beginPath(); ctx.arc(sx, sy, 4 * u, 0, 6.283); ctx.fill(); }
-          else plane(ctx, sx, sy, t * 8, size * (1 - p * 0.4), era, col);
-          continue;
-        }
-        if (Math.sin(t * 9 + seed) > 0.6) {
-          ctx.strokeStyle = "rgba(255,220,90,0.9)"; ctx.lineWidth = 0.8 * u; ctx.setLineDash([2 * u, 3 * u]);
-          ctx.beginPath(); ctx.moveTo(x + Math.cos(ang) * size, y + Math.sin(ang) * size); ctx.lineTo(x + Math.cos(ang) * 16 * u, y + Math.sin(ang) * 16 * u); ctx.stroke(); ctx.setLineDash([]);
-        }
-        plane(ctx, x, y, ang, size, era, col);
-      }
+  let show = shows.get(s);
+  if (!show) { show = { last: now, sync: 0, jets: [], shots: [], bombs: [], blasts: [] }; shows.set(s, show); }
+  const gapMs = now - show.last, dt = gapMs > 0 && gapMs < 1000 ? Math.min(0.05, gapMs / 1000) : 0; show.last = now;
+  if (now - show.sync > 1000 || now < show.sync) { show.sync = now; syncRoster(s, show); }
+  if (!show.jets.length && !show.blasts.length) return;
+  const { w, h } = s.t, ds = Math.max(1, w / 500), cruise = (era >= 1 ? 16 : era >= 0.8 ? 10 : 7) * ds;
+  const r = Math.max(2.5 * ds, 14 * u), size = 9 * u, jets = show.jets;
+  const steer = (j: Jet, tx: number, ty: number) => {
+    let d = Math.atan2(ty - j.y, tx - j.x) - j.h; d = Math.atan2(Math.sin(d), Math.cos(d));
+    const lim = (Math.max(j.v, cruise * 0.4) / r) * dt, turn = Math.max(-lim, Math.min(lim, d));
+    j.h += turn; j.bank += ((lim ? turn / lim : 0) - j.bank) * Math.min(1, dt * 5);
+    return d;
+  };
+  const pickTarget = (j: Jet) => {
+    for (let i = 0; i < 6; i++) {
+      const a = Math.random() * 6.283, q = r * (1 + Math.random() * 5), x = j.fx + Math.cos(a) * q, y = j.fy + Math.sin(a) * q;
+      if (x >= 0 && y >= 0 && x < w && y < h && s.owner[Math.floor(y) * w + Math.floor(x)] === j.foe) { j.tx = x; j.ty = y; return; }
     }
+    j.tx = j.fx; j.ty = j.fy;
+  };
+  if (dt > 0) for (const j of jets) {
+    const hx = (j.home % w) + 0.5, hy = Math.floor(j.home / w) + 0.5;
+    j.cool -= dt;
+    if (j.mode === GROUND) {
+      j.t -= dt; j.x = hx; j.y = hy; j.v = 0; j.bank = 0;
+      if (j.t <= 0 && !j.retire) { j.mode = OUT; j.bombs = 2; j.h = Math.cos(Math.atan2(j.fy - hy, j.fx - hx) - RUNWAY) >= 0 ? RUNWAY : RUNWAY + Math.PI; pickTarget(j); }
+      continue;
+    }
+    if (j.mode === DOWN) {
+      j.t += dt; j.h += 5 * dt; j.v *= 1 - dt; j.x += Math.cos(j.h) * j.v * dt * 0.4; j.y += Math.sin(j.h) * j.v * dt * 0.4 + 3 * u * dt;
+      if (j.t > 1.7) { show.blasts.push({ x: j.x, y: j.y, age: 0 }); j.mode = GROUND; j.t = 6 + Math.random() * 4; } // replacement after a turnaround
+      continue;
+    }
+    j.v += (cruise - j.v) * Math.min(1, dt * (j.v < cruise * 0.5 ? 0.9 : 2));
+    const dHome = Math.hypot(hx - j.x, hy - j.y);
+    if (j.mode === OUT) {
+      if (j.v > cruise * 0.45) steer(j, j.fx, j.fy); // straight take-off roll first
+      if (Math.hypot(j.fx - j.x, j.fy - j.y) < r * 5) { j.mode = FIGHT; j.t = 14 + Math.random() * 10; }
+    } else if (j.mode === FIGHT) {
+      j.t -= dt;
+      let foe: Jet | null = null, best = (r * 12) ** 2;
+      if (!j.bomber || j.bombs <= 0) for (const o of jets) {
+        if (o.side !== j.foe || o.mode > HOME) continue;
+        const d = (o.x - j.x) ** 2 + (o.y - j.y) ** 2; if (d < best) { best = d; foe = o; }
+      }
+      if (foe) {
+        const off = steer(j, foe.x + Math.cos(foe.h) * foe.v * 0.3, foe.y + Math.sin(foe.h) * foe.v * 0.3);
+        if (best < (r * 6) ** 2 && Math.abs(off) < 0.22 && j.cool <= 0) {
+          j.cool = 1.4 + Math.random(); j.burst = 4; j.gap = 0;
+          if (Math.random() < 0.14) { foe.mode = DOWN; foe.t = 0; }
+        }
+      } else if (j.bombs > 0) {
+        steer(j, j.tx, j.ty);
+        if (Math.hypot(j.tx - j.x, j.ty - j.y) < r * 1.2 && j.cool <= 0) {
+          if (s.owner[Math.floor(j.y) * w + Math.floor(j.x)] === j.foe) { show.bombs.push({ x: j.x, y: j.y, vx: Math.cos(j.h) * j.v * 0.6, vy: Math.sin(j.h) * j.v * 0.6, life: 0.9 }); j.bombs--; j.cool = 0.5; }
+          pickTarget(j);
+        }
+      } else j.t = 0;
+      if (j.t <= 0 || j.retire) j.mode = HOME;
+    } else {
+      steer(j, hx, hy);
+      if (dHome < r * 4) j.v += (cruise * 0.45 - j.v) * Math.min(1, dt * 2); // approach speed
+      if (dHome < Math.max(1.2 * r, 1.5)) { j.mode = GROUND; j.t = 2.5 + Math.random() * 2; j.h = RUNWAY; }
+    }
+    if (j.burst > 0 && (j.gap -= dt) <= 0) {
+      j.burst--; j.gap = 0.07; const a = j.h + (Math.random() - 0.5) * 0.05, sv = cruise * 4;
+      show.shots.push({ x: j.x + Math.cos(j.h) * size, y: j.y + Math.sin(j.h) * size, vx: Math.cos(a) * sv, vy: Math.sin(a) * sv, life: 0.32 });
+    }
+    j.x += Math.cos(j.h) * j.v * dt; j.y += Math.sin(j.h) * j.v * dt;
+  }
+  if (dt > 0) {
+    for (const b of show.shots) { b.x += b.vx * dt; b.y += b.vy * dt; b.life -= dt; }
+    for (const b of show.bombs) { b.x += b.vx * dt; b.y += b.vy * dt; b.vx *= 1 - dt; b.vy *= 1 - dt; b.life -= dt; if (b.life <= 0) show.blasts.push({ x: b.x, y: b.y, age: 0 }); }
+    for (const b of show.blasts) b.age += dt;
+    show.shots = show.shots.filter((b) => b.life > 0); show.bombs = show.bombs.filter((b) => b.life > 0);
+    show.blasts = show.blasts.filter((b) => b.age < 0.9); if (show.blasts.length > 120) show.blasts.splice(0, show.blasts.length - 120);
+  }
+  ctx.save();
+  for (const b of show.blasts) {
+    const p = b.age / 0.9, q = (4 + 10 * Math.sqrt(p)) * u;
+    ctx.fillStyle = `rgba(45,40,36,${0.45 * (1 - p)})`; ctx.beginPath(); ctx.arc(b.x, b.y - p * 4 * u, q * 1.25, 0, 6.283); ctx.fill();
+    if (p < 0.5) { ctx.fillStyle = `rgba(255,${Math.round(230 - 260 * p)},60,${1 - p * 1.6})`; ctx.beginPath(); ctx.arc(b.x, b.y, q * 0.8, 0, 6.283); ctx.fill(); }
+    ctx.strokeStyle = `rgba(255,240,200,${0.7 * (1 - p)})`; ctx.lineWidth = u; ctx.beginPath(); ctx.arc(b.x, b.y, q * 1.6, 0, 6.283); ctx.stroke();
+  }
+  ctx.fillStyle = "#1c1c1c";
+  for (const b of show.bombs) { ctx.beginPath(); ctx.arc(b.x, b.y, (0.8 + b.life * 1.6) * u, 0, 6.283); ctx.fill(); }
+  ctx.strokeStyle = "rgba(255,225,110,0.95)"; ctx.lineWidth = 1.1 * u; ctx.beginPath();
+  for (const b of show.shots) { ctx.moveTo(b.x, b.y); ctx.lineTo(b.x - b.vx * 0.035, b.y - b.vy * 0.035); }
+  ctx.stroke();
+  for (const j of jets) {
+    const col = colorOf(j.side), cx = Math.cos(j.h), cy = Math.sin(j.h);
+    if (j.mode !== GROUND) {
+      ctx.globalAlpha = 0.22; ctx.fillStyle = "#000"; ctx.beginPath(); ctx.ellipse(j.x + 3 * u, j.y + 5 * u, size * 0.7, size * 0.4, j.h, 0, 6.283); ctx.fill(); ctx.globalAlpha = 1;
+    }
+    if (j.mode === DOWN) {
+      ctx.fillStyle = "rgba(40,40,40,0.5)";
+      for (let i = 1; i <= 5; i++) { ctx.beginPath(); ctx.arc(j.x - cx * i * 2 * u, j.y - cy * i * 2 * u - i * 2 * u, (1.5 + i * 0.8) * u, 0, 6.283); ctx.fill(); }
+    } else if (j.mode !== GROUND && era >= 1 && j.v > cruise * 0.6) {
+      ctx.strokeStyle = "rgba(255,255,255,0.3)"; ctx.lineWidth = u; ctx.beginPath(); ctx.moveTo(j.x - cx * size, j.y - cy * size); ctx.lineTo(j.x - cx * size * 3.2, j.y - cy * size * 3.2); ctx.stroke();
+      ctx.fillStyle = "rgba(255,170,70,0.85)"; ctx.beginPath(); ctx.arc(j.x - cx * size * 1.02, j.y - cy * size * 1.02, 1.3 * u, 0, 6.283); ctx.fill();
+    }
+    drawJet(ctx, j, size, era, col);
   }
   ctx.restore();
 }

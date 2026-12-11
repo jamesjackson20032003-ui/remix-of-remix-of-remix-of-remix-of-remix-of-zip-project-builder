@@ -79,7 +79,7 @@ export function StudioGlobe(p: StudioSurfaceProps) {
         ctx.strokeStyle = "#fff1c7"; ctx.lineWidth = Math.max(1, w / 800);
         for (const fort of map.forts ?? []) if (map.cells[fort.cell] >= 0) { const a = point(fort.cell), r = Math.max(2, w / 450); ctx.beginPath(); ctx.moveTo(a.x - r, a.y - r); ctx.lineTo(a.x + r, a.y + r); ctx.moveTo(a.x + r, a.y - r); ctx.lineTo(a.x - r, a.y + r); ctx.stroke(); }
         for (const site of map.sites ?? []) if (map.cells[site.cell] >= 0) {
-          const a = point(site.cell), r = Math.max(2, w / 450); ctx.beginPath(); ctx.arc(a.x, a.y, r, 0, Math.PI * 2); ctx.fillStyle = site.kind === "silo" ? "#ff9d66" : "#9ed8ff"; ctx.fill();
+          const a = point(site.cell), r = Math.max(2, w / 450); ctx.beginPath(); ctx.arc(a.x, a.y, r, 0, Math.PI * 2); ctx.fillStyle = site.kind === "silo" ? "#ff9d66" : site.kind === "airport" ? "#d7dbe0" : "#9ed8ff"; ctx.fill();
         }
         if (q.bridgeStart !== null) { const a = point(q.bridgeStart), r = Math.max(3, w / 350); ctx.beginPath(); ctx.arc(a.x, a.y, r, 0, Math.PI * 2); ctx.strokeStyle = "#ffe1a1"; ctx.stroke(); }
         ctx.restore();
@@ -148,7 +148,7 @@ export function StudioGlobe(p: StudioSurfaceProps) {
         const q = props.current, i = cellAt(c), v = map.cells[i];
         if (q.tool === "pan" || q.tool === "pick") { q.onSelect(v >= 0 ? v : null); return; }
         if (q.tool === "capital") { if (v < 0) q.onHint("Place a capital on a country's land"); else q.onCapital(v, i); return; }
-        if (["city", "fort", "silo", "sam", "ford", "bridge", "remove", "island"].includes(q.tool)) { q.onPlace(q.tool as PlacementTool, i); return; }
+        if (["city", "fort", "silo", "sam", "airport", "ford", "bridge", "remove", "island"].includes(q.tool)) { q.onPlace(q.tool as PlacementTool, i); return; }
         const before = new Map<number, number>(), record = (cell: number, value: number) => before.set(cell, value);
         if (q.tool === "fill") {
           if (q.selected === null) { q.onHint("Select or create a country first"); return; }

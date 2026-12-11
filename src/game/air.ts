@@ -7,7 +7,7 @@ import { msg } from "./state";
 
 /** Air power: wings fly only from airports, scale with country size and era, and need fuel.
  * Each country may focus its air force on one patrol sector (a cell; the sector's owner is the patrolled enemy). */
-export const AIR = { firstYear: 1914, jetYear: 1950, maxBonus: 0.25, patrolBonus: 0.4, spreadShare: 0.6, airportCost: 15, airportMax: 8, airportSteel: 20, airportDollars: 60 };
+export const AIR = { firstYear: 1914, jetYear: 1950, maxBonus: 0.25, patrolBonus: 0.4, spreadShare: 0.6, airportCost: 15, airportMax: 10, planesPerRunway: 3, airportSteel: 20, airportDollars: 60 };
 
 export function airEra(year: number): number {
   if (year < AIR.firstYear) return 0;
@@ -21,6 +21,11 @@ export const yearNow = (s: GameState) => yearOf(s.sc.startDate) + Math.floor(s.t
 export function airportsOf(s: GameState, id: number): number[] {
   const e = s.empires[id];
   return (e?.airports ?? []).filter((c) => s.owner[c] === id);
+}
+
+/** Aircraft a country can field: three per operational runway, nothing without one. */
+export function planesOf(s: GameState, id: number): number {
+  return airportsOf(s, id).length * AIR.planesPerRunway;
 }
 
 /** Air wings a country can keep aloft right now. */
@@ -55,8 +60,8 @@ export function combatMult(s: GameState, a: number, b: number): number {
   return commandMult(s, a, b) * airMult(s, a, b);
 }
 
-/** Build an airport near the capital/cities, away from the border. Returns the cell or an error message. */
-export function buildAirport(s: GameState, id: number): number | string {
+/** Build an airport on `at` (any own land cell), or near the capital/cities when no cell is given. Returns the cell or an error message. */
+export function buildAirport(s: GameState, id: number, at?: number): number | string {
   const e = s.empires[id];
   if (s.phase !== "play" || !e?.alive || e.cells <= 0) return "Game not running";
   if (airEra(yearNow(s)) === 0) return `Aircraft arrive in ${AIR.firstYear}`;
@@ -71,8 +76,13 @@ export function buildAirport(s: GameState, id: number): number | string {
   if (s.capital[id] >= 0) cities.push(s.capital[id]);
   for (const c of s.importantCities[id] ?? []) cities.push(c.cell);
   let cell = -1;
-  for (const c of cities) { if (s.owner[c] !== id) continue; for (const d of [c + 2, c - 2, c + 2 * w, c - 2 * w, c]) if (d >= 0 && d < n && s.owner[d] === id && inner(d) && far(d)) { cell = d; break; } if (cell >= 0) break; }
-  if (cell < 0) for (let c = 0; c < n; c += 7) if (s.owner[c] === id && inner(c) && far(c)) { cell = c; break; }
+  if (at !== undefined) {
+    if (!(at >= 0 && at < n) || s.owner[at] !== id) return "Place the runway on your own land";
+    if (mine.includes(at)) return "A runway is already there";
+    cell = at;
+  }
+  if (at === undefined) for (const c of cities) { if (s.owner[c] !== id) continue; for (const d of [c + 2, c - 2, c + 2 * w, c - 2 * w, c]) if (d >= 0 && d < n && s.owner[d] === id && inner(d) && far(d)) { cell = d; break; } if (cell >= 0) break; }
+  if (cell < 0 && at === undefined) for (let c = 0; c < n; c += 7) if (s.owner[c] === id && inner(c) && far(c)) { cell = c; break; }
   if (cell < 0) return "No land for an airport";
   e.airports = [...mine, cell];
   e.troops -= AIR.airportCost;

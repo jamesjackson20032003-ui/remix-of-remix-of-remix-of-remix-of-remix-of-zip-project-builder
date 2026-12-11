@@ -88,7 +88,7 @@ export function applyAction(s: GameState, id: number, raw: unknown): string {
     case 'hold': for (const o of s.offensives) if(o.from===id) o.order='hold'; return s.combatMode==='tokens'?'Divisions holding':'Fronts holding';
     case 'fort': return buildForts(s,id) ? 'Border fortified' : 'Cannot fortify';
     case 'city': return foundTown(s,id) ?? 'Cannot build a city';
-    case 'airport': { const r = buildAirport(s, id); return typeof r === 'string' ? r : 'Airport built'; }
+    case 'airport': { const r = buildAirport(s, id, a.cell); return typeof r === 'string' ? r : 'Airport built'; }
     case 'airPatrol': return setAirPatrol(s, id, a.cell ?? -1);
     case 'bank': { const r = buildBank(s, id); return typeof r === 'string' ? r : `Bank built · ${r} banks`; }
     case 'sam': { const r=buildSam(s,id); return typeof r==='string'?r:'SAM built'; }
