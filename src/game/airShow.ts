@@ -1,5 +1,5 @@
 import type { GameState } from "./state";
-import { airEra, airPower } from "./air";
+import { airEra, airPower, airportsOf } from "./air";
 import { yearOf } from "./leaderNames";
 
 /** Render-only air war: squadrons fly from capitals to fronts and dogfight there. Never touches sim state. */
@@ -65,12 +65,18 @@ export function drawAirWar(ctx: CanvasRenderingContext2D, s: GameState, u: numbe
   const { w } = s.t, t = now / 1000, size = 5 * u, speed = era >= 1 ? 0.45 : era >= 0.8 ? 0.3 : 0.2;
   ctx.save();
   for (let f = 0; f < fronts.length; f++) {
-    const fr = fronts[f]!; const fx = (fr.cell % w) + 0.5, fy = Math.floor(fr.cell / w) + 0.5;
+    const fr = fronts[f]!; const bx = (fr.cell % w) + 0.5, by = Math.floor(fr.cell / w) + 0.5;
     const R = 10 * u;
     for (const side of [fr.a, fr.b]) {
       const pw = airPower(s, side); if (pw <= 0) continue;
       const count = Math.max(1, Math.min(4, Math.round(Math.sqrt(pw) / 3)));
-      const cap = s.capital[side] ?? -1, col = colorOf(side);
+      // An air patrol over this enemy pulls the side's sorties and dogfights to that sector.
+      const pat = s.empires[side]?.airPatrol ?? -1, onPatrol = pat >= 0 && s.owner[pat] === (side === fr.a ? fr.b : fr.a);
+      const fx = onPatrol ? (pat % w) + 0.5 : bx, fy = onPatrol ? Math.floor(pat / w) + 0.5 : by;
+      // Fly from the nearest operational airfield (capital only as a fallback).
+      let cap = s.capital[side] ?? -1, best = Infinity;
+      for (const c of airportsOf(s, side)) { const d = ((c % w) + 0.5 - fx) ** 2 + (Math.floor(c / w) + 0.5 - fy) ** 2; if (d < best) { best = d; cap = c; } }
+      const col = colorOf(side);
       for (let k = 0; k < count; k++) {
         const seed = f * 97 + side * 13 + k * 7, ph = hash(seed);
         // Sortie: capital -> front, loop over front, then back.

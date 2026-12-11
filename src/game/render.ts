@@ -1,4 +1,5 @@
 import { drawAirWar } from "./airShow";
+import { airportsOf } from "./air";
 // Renderers: map (water gradient, land, rivers, territories) and labels.
 import { calibrateBiomes, drawBiomes, drawPopulation } from "./populationOverlay";
 import { formatTroops } from "./demographics";
@@ -1120,6 +1121,21 @@ export function drawOverlay(
     ctx.restore();
   }
   if (L.missiles) drawMissiles(ctx, s, u, now, effectRect, !!ui.globe);
+  // Airfields: a runway strip with threshold bars and centreline, framed in the owner's colour.
+  if (L.silos) for (const e of s.empires) {
+    if (!e.alive || !e.airports?.length) continue;
+    for (const cell of airportsOf(s, e.id)) {
+      if (!visible(cell)) continue;
+      const x = (cell % s.t.w) + 0.5, y = Math.floor(cell / s.t.w) + 0.5, hw = Math.max(8 * u, 1.6), hh = Math.max(2.6 * u, 0.55);
+      ctx.save(); ctx.translate(x, y); ctx.rotate(-0.35);
+      ctx.fillStyle = "#3a3d42"; ctx.strokeStyle = `rgb(${e.color.join(",")})`; ctx.lineWidth = 1.4 * u;
+      ctx.beginPath(); ctx.rect(-hw, -hh, hw * 2, hh * 2); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = "#f2f2f2";
+      for (const sx of [-1, 1]) for (const k of [-0.55, 0, 0.55]) ctx.fillRect(sx * hw * 0.86 - hw * 0.05, k * hh - hh * 0.12, hw * 0.1, hh * 0.24);
+      for (const k of [-0.45, -0.15, 0.15, 0.45]) ctx.fillRect(k * hw - hw * 0.08, -hh * 0.08, hw * 0.16, hh * 0.16);
+      ctx.restore();
+    }
+  }
   if (L.silos) for (const silo of s.missiles?.silos ?? []) {
     if (!visible(silo.cell)) continue;
     const x = (silo.cell % s.t.w) + 0.5, y = Math.floor(silo.cell / s.t.w) + 0.5, r = Math.max(5 * u, 1.2);

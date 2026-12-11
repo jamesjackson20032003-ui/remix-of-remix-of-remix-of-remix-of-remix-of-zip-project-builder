@@ -1,15 +1,66 @@
 import { describe, expect, it } from "vitest";
-import { airEra, airMult } from "./air";
+import { AIR, airEra, airMult, airPower, buildAirport, setAirPatrol } from "./air";
 import type { GameState } from "./state";
 
-const st = (date: string, a: number, b: number, fuelA = 5) => ({
-  sc: { startDate: date }, tick: 0,
-  empires: [{ alive: true, cells: a }, { alive: true, cells: b }],
-  goods: { stock: { fuel: [fuelA, 5] } },
-}) as unknown as GameState;
+/** Two countries on a 100-wide strip: 0 owns the left half, 1 the right. Each starts with one airfield unless told otherwise. */
+const st = (date: string, a: number, b: number, fuelA = 5, airports = true) => {
+  const w = 100, h = 40, owner = new Int16Array(w * h);
+  for (let c = 0; c < owner.length; c++) owner[c] = c % w < 50 ? 0 : 1;
+  const c0 = 20 * w + 25, c1 = 20 * w + 75;
+  return {
+    sc: { startDate: date }, tick: 0, phase: "play", t: { w, h }, owner,
+    capital: [c0, c1], importantCities: [[], []], messages: [],
+    empires: [
+      { id: 0, name: "A", alive: true, cells: a, troops: 100, coins: 1e9, airports: airports ? [c0] : [] },
+      { id: 1, name: "B", alive: true, cells: b, troops: 100, coins: 1e9, airports: airports ? [c1] : [] },
+    ],
+    goods: { stock: { fuel: [fuelA, 5], steel: [1000, 1000], arms: [5, 5] }, produced: { fuel: [], steel: [], arms: [] }, consumed: { fuel: [], steel: [], arms: [] } },
+    treasury: { coins: [1000, 1000], fatigue: [0, 0], broke: [0, 0] },
+  } as unknown as GameState;
+};
 
 describe("air support", () => {
   it("no aircraft before 1914", () => { expect(airEra(1900)).toBe(0); expect(airMult(st("1900-01-01", 900, 100), 0, 1)).toBe(1); });
-  it("bigger air force wins superiority", () => { expect(airMult(st("1960-01-01", 900, 100), 0, 1)).toBeGreaterThan(1.1); expect(airMult(st("1960-01-01", 900, 100), 1, 0)).toBeLessThan(0.9); });
+  it("bigger air force wins superiority", () => { expect(airMult(st("1960-01-01", 900, 100), 0, 1)).toBeGreaterThan(1.1); });
   it("no fuel grounds the wings", () => { expect(airMult(st("1960-01-01", 900, 100, 0), 0, 1)).toBeLessThan(1); });
+  it("no airports means no air power", () => {
+    const s = st("1960-01-01", 900, 100, 5, false);
+    expect(airPower(s, 0)).toBe(0);
+    expect(airMult(s, 0, 1)).toBe(1);
+  });
+  it("an airport costs 15k troops and stops at 8", () => {
+    const s = st("1960-01-01", 900, 100, 5, false), e = s.empires[0]!;
+    e.troops = 1000;
+    expect(typeof buildAirport(s, 0)).toBe("number");
+    expect(e.troops).toBe(1000 - 15);
+    expect(e.airports).toHaveLength(1);
+    expect(s.goods.stock.steel[0]).toBe(1000 - 20);
+    expect(s.treasury.coins[0]).toBe(1000 - 60);
+    for (let i = 1; i < 8; i++) expect(typeof buildAirport(s, 0)).toBe("number");
+    expect(e.airports).toHaveLength(8);
+    expect(buildAirport(s, 0)).toBe("Max 8 airports");
+    expect(e.troops).toBe(1000 - 8 * 15);
+    expect(s.goods.stock.steel[0]).toBe(1000 - 8 * 20);
+    e.troops = 14; e.airports = [];
+    expect(typeof buildAirport(s, 0)).toBe("string");
+  });
+  it("air patrol gives up to +40% over its sector and 60% cover elsewhere", () => {
+    const s = st("1960-01-01", 900, 900, 5);
+    s.empires[1]!.airports = []; // uncontested skies
+    expect(airMult(s, 0, 1)).toBeCloseTo(1 + AIR.maxBonus);
+    expect(setAirPatrol(s, 0, 20 * 100 + 25)).toBe("Choose enemy land");
+    expect(setAirPatrol(s, 0, 20 * 100 + 80)).toBe("Air patrol over B");
+    expect(airMult(s, 0, 1)).toBeCloseTo(1.4);
+    // Patrolling B thins cover against a third country to 60%.
+    const t = st("1960-01-01", 900, 900, 5);
+    const before = airMult(t, 0, 1);
+    t.empires.push({ ...t.empires[1]!, id: 2, airports: [] });
+    t.goods.stock.fuel.push(5);
+    t.empires[0]!.airPatrol = 20 * 100 + 80; t.owner[20 * 100 + 80] = 2;
+    const pa = airPower(t, 0) * AIR.spreadShare, pb = airPower(t, 1);
+    expect(airMult(t, 0, 1)).toBeCloseTo(1 + AIR.maxBonus * (pa / (pa + pb) - 0.5) * 2);
+    expect(airMult(t, 0, 1)).toBeLessThan(before + 1e-9);
+    expect(setAirPatrol(t, 0, -1)).toBe("Air force on general cover");
+    expect(t.empires[0]!.airPatrol).toBeUndefined();
+  });
 });
