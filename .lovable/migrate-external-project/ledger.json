@@ -1,0 +1,30 @@
+[
+ {
+  "capability": "code+assets",
+  "source": "github zip",
+  "outcome": "copied",
+  "status": "done",
+  "next_action": "verify"
+ },
+ {
+  "capability": "schema (game_rooms, game_members, game_lobby)",
+  "source": "source types only, no migrations",
+  "outcome": "migrate",
+  "status": "done",
+  "next_action": "verify with two real players"
+ },
+ {
+  "capability": "records",
+  "source": "none",
+  "outcome": "migrate",
+  "status": "pending",
+  "next_action": "none needed: lobbies are transient"
+ },
+ {
+  "capability": "auth (anonymous players)",
+  "source": "supabase anonymous sign-in",
+  "outcome": "replaced with Google/Lovable sign-in",
+  "status": "done",
+  "next_action": "awaiting user choice"
+ }
+]
