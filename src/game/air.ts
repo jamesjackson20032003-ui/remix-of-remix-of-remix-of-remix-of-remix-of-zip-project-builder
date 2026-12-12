@@ -4,10 +4,12 @@ import { commandMult } from "./leaders";
 import { yearOf } from "./leaderNames";
 import { constructionBlock, payConstruction } from "./goods";
 import { msg } from "./state";
+import { missileReach } from "./missiles";
+import { recordMilitaryLoss } from "./demographics";
 
 /** Air power: wings fly only from airports, scale with country size and era, and need fuel.
  * Each country may focus its air force on one patrol sector (a cell; the sector's owner is the patrolled enemy). */
-export const AIR = { firstYear: 1914, jetYear: 1950, maxBonus: 0.25, patrolBonus: 0.4, spreadShare: 0.6, airportCost: 15, airportMax: 10, planesPerRunway: 3, airportSteel: 20, airportDollars: 60 };
+export const AIR = { firstYear: 1914, jetYear: 1950, maxBonus: 0.25, patrolBonus: 0.4, spreadShare: 0.6, airportCost: 15, airportMax: 10, planesPerRunway: 5, raidEvery: 8, raidLoss: 0.05, airportSteel: 20, airportDollars: 60 };
 
 export function airEra(year: number): number {
   if (year < AIR.firstYear) return 0;
@@ -23,7 +25,7 @@ export function airportsOf(s: GameState, id: number): number[] {
   return (e?.airports ?? []).filter((c) => s.owner[c] === id);
 }
 
-/** Aircraft a country can field: three per operational runway, nothing without one. */
+/** Aircraft a country can field: five per operational runway, nothing without one. */
 export function planesOf(s: GameState, id: number): number {
   return airportsOf(s, id).length * AIR.planesPerRunway;
 }
@@ -102,5 +104,54 @@ export function setAirPatrol(s: GameState, id: number, cell: number): string {
   if (o < 0 || o === id) return "Choose enemy land";
   e.airPatrol = cell;
   return `Air patrol over ${s.empires[o]?.name ?? "the front"}`;
+}
+
+/** Front-line cell of `b` that `a` bombs next: a division in contact (nearest the patrol sector when one is set), else a border cell. */
+function raidTarget(s: GameState, a: number, b: number, turn: number): { cell: number; div?: NonNullable<GameState["tokens"]>["divisions"][number] } | null {
+  const w = s.t.w, n = s.owner.length, pat = s.empires[a]?.airPatrol ?? -1;
+  const dist = (c: number) => Math.abs((c % w) - (pat % w)) + Math.abs(Math.floor(c / w) - Math.floor(pat / w));
+  const divs = (s.tokens?.divisions ?? []).filter((d) => d.empire === b && !d.ferry && d.strength > 0 && s.owner[d.cell] !== undefined);
+  const front = divs.filter((d) => d.fighting), pool = front.length ? front : divs;
+  if (pool.length) {
+    let div = pool[(turn + a * 7 + b * 13) % pool.length]!;
+    if (pat >= 0 && s.owner[pat] === b) for (const d of pool) if (dist(d.cell) < dist(div.cell)) div = d;
+    return { cell: div.cell, div };
+  }
+  if (!s.flow?.ready) return null;
+  const cells: number[] = [];
+  for (let i = 0; i < s.flow.count && cells.length < 200; i++) {
+    const c = s.flow.border[i] ?? -1;
+    if (c < 0 || s.owner[c] !== b) continue;
+    if ([c + 1, c - 1, c + w, c - w].some((d) => d >= 0 && d < n && s.owner[d] === a)) cells.push(c);
+  }
+  if (!cells.length) return null;
+  let cell = cells[(turn + a * 7 + b * 13) % cells.length]!;
+  if (pat >= 0 && s.owner[pat] === b) for (const c of cells) if (dist(c) < dist(cell)) cell = c;
+  return { cell };
+}
+
+/** Bombing raids: every `raidEvery` days each air force at war bombs the enemy front line. The bomb lands like a
+ * missile (same crater record and blast) and removes `raidLoss` of the struck division's troops from its real pool. */
+export function airRaids(s: GameState) {
+  if (s.phase !== "play" || s.tick % AIR.raidEvery !== 0 || !s.wars.size) return;
+  const w = s.t.w, turn = Math.floor(s.tick / AIR.raidEvery);
+  for (const key of s.wars.keys()) {
+    const x = Math.floor(key / 4096), y = key % 4096;
+    for (const [a, b] of [[x, y], [y, x]] as const) {
+      const ea = s.empires[a], eb = s.empires[b];
+      if (!ea?.alive || !eb?.alive || planesOf(s, a) <= 0 || airPower(s, a) <= 0) continue;
+      const hit = raidTarget(s, a, b, turn);
+      if (!hit) continue;
+      const army = hit.div ? s.offensives.find((o) => o.id === hit.div!.army && o.from === b) : s.offensives.find((o) => o.from === b && o.target === a);
+      const pool = army ?? eb;
+      const loss = Math.min(pool.troops, hit.div ? hit.div.strength * AIR.raidLoss : army ? army.troops * AIR.raidLoss : eb.troops * AIR.raidLoss * 0.1);
+      if (hit.div) hit.div.strength = Math.max(0, hit.div.strength - loss);
+      pool.troops = Math.max(0, pool.troops - loss);
+      recordMilitaryLoss(s, b, loss, a);
+      const ms = (s.missiles ??= { inFlight: [], craters: [], nextId: 1, lastLaunch: new Map() });
+      ms.craters.push({ cell: hit.cell, x: (hit.cell % w) + 0.5, y: Math.floor(hit.cell / w) + 0.5, radius: missileReach(s).craterRadius, owner: a, tick: s.tick, kind: "conventional" });
+      ea.airRaid = hit.cell;
+    }
+  }
 }
 void CONFIG;

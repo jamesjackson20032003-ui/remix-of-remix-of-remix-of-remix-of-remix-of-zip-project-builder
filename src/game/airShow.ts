@@ -64,7 +64,7 @@ function sprite(): HTMLImageElement | null {
   return f35 && f35.complete && f35.naturalWidth ? f35 : null;
 }
 
-const OUT = 0, FIGHT = 1, HOME = 2, DOWN = 3, GROUND = 4, RUNWAY = -0.35, MAX_JETS = 150, MAX_PER_FRONT = 12;
+const OUT = 0, FIGHT = 1, HOME = 2, DOWN = 3, GROUND = 4, RUNWAY = -0.35;
 interface Jet { key: number; side: number; foe: number; home: number; x: number; y: number; h: number; v: number; bank: number; mode: number; t: number; fx: number; fy: number; tx: number; ty: number; bombs: number; cool: number; burst: number; gap: number; bomber: boolean; retire: boolean }
 interface Shot { x: number; y: number; vx: number; vy: number; life: number }
 interface Bomb { x: number; y: number; vx: number; vy: number; life: number }
@@ -72,18 +72,15 @@ interface Blast { x: number; y: number; age: number }
 interface Show { last: number; sync: number; jets: Jet[]; shots: Shot[]; bombs: Bomb[]; blasts: Blast[] }
 const shows = new WeakMap<GameState, Show>();
 
-/** Keeps the roster at three aircraft per operational runway, shared between the country's active fronts. */
+/** Keeps the roster at the full fleet per operational runway, shared between the country's active fronts. */
 function syncRoster(s: GameState, show: Show) {
   const fronts = airFronts(s), w = s.t.w, per = new Map<number, number>();
   for (const fr of fronts) { per.set(fr.a, (per.get(fr.a) ?? 0) + 1); per.set(fr.b, (per.get(fr.b) ?? 0) + 1); }
   const want = new Map<number, { side: number; foe: number; n: number; fx: number; fy: number; ap: number[] }>();
-  let total = 0;
   for (const fr of fronts) for (const [side, foe] of [[fr.a, fr.b], [fr.b, fr.a]] as const) {
     if (airPower(s, side) <= 0) continue;
     const ap = airportsOf(s, side); if (!ap.length) continue;
-    const n = Math.min(MAX_PER_FRONT, MAX_JETS - total, Math.max(1, Math.floor(ap.length * AIR.planesPerRunway / (per.get(side) ?? 1))));
-    if (n <= 0) continue;
-    total += n;
+    const n = Math.max(1, Math.floor(ap.length * AIR.planesPerRunway / (per.get(side) ?? 1)));
     const pat = s.empires[side]?.airPatrol ?? -1, cell = pat >= 0 && s.owner[pat] === foe ? pat : fr.cell;
     want.set(side * 4096 + foe, { side, foe, n, fx: (cell % w) + 0.5, fy: Math.floor(cell / w) + 0.5, ap });
   }
@@ -134,8 +131,10 @@ export function drawAirWar(ctx: CanvasRenderingContext2D, s: GameState, u: numbe
     return d;
   };
   const pickTarget = (j: Jet) => {
-    for (let i = 0; i < 6; i++) {
-      const a = Math.random() * 6.283, q = r * (1 + Math.random() * 5), x = j.fx + Math.cos(a) * q, y = j.fy + Math.sin(a) * q;
+    const raid = s.empires[j.side]?.airRaid ?? -1; // bombers follow the sim's front-line raids
+    if (raid >= 0 && s.owner[raid] === j.foe) { j.tx = (raid % w) + 0.5 + (Math.random() - 0.5) * 2; j.ty = Math.floor(raid / w) + 0.5 + (Math.random() - 0.5) * 2; return; }
+    for (let i = 0; i < 3; i++) {
+      const a = Math.random() * 6.283, q = r * Math.random() * 1.5, x = j.fx + Math.cos(a) * q, y = j.fy + Math.sin(a) * q;
       if (x >= 0 && y >= 0 && x < w && y < h && s.owner[Math.floor(y) * w + Math.floor(x)] === j.foe) { j.tx = x; j.ty = y; return; }
     }
     j.tx = j.fx; j.ty = j.fy;

@@ -3,7 +3,7 @@
 // advance as waves ordered by friendly-neighbor count, strength ratios decide
 // speed and breakthroughs, and
 // fleets carry troops across any distance of open water.
-import { combatMult } from "./air";
+import { airRaids, combatMult } from "./air";
 import { stepToolsStatuses, toolsAiFrozen, toolsRecruitment, type ToolsStatus } from "./extraDevCommands";
 import { labelsFromGrid, type LabelTarget } from "./gridAnalysis";
 import { allocateAttack, canAffordWar, createTreasury, ensure, onCityCaptured, outOfCoins, stepTreasury, type TreasuryState } from "./treasury";
@@ -37,6 +37,7 @@ const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v
 
 export interface Empire {
   airports?: number[]; // airport cells (air.ts)
+  airRaid?: number; // cell of the latest bombing raid (air.ts)
   airPatrol?: number; // air superiority focus cell
   banks?: number; // purchased banks follow the country through slot swaps and snapshots
   toolsStatus?: ToolsStatus;
@@ -2366,6 +2367,7 @@ function* tickEconomy(s: GameState): Generator<void, void> {
   const { t } = s;
   const E = s.empires;
   if (s.missiles) stepMissiles(s);
+  airRaids(s);
   if (s.combatMode !== "flow") stepTreasury(s);
   stepGoods(s);
   // Busy late-game worlds sample refugee movement half as often (the hop sizes are unchanged).

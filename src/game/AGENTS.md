@@ -63,3 +63,4 @@
 - Aircraft sorties/dogfights are render-only in `airShow.ts` (cached front cells per war pair, wall-clock animation) — visuals never affect the air bonus in `air.ts`.
 - Airfield markers and sortie origins read `airportsOf` (operational airports only) and patrol cells from Empire state; `airShow.ts` stays render-only — captured airfields vanish from the map and air power together.
 - `airShow.ts` keeps a render-only per-world roster (WeakMap) of `AIR.planesPerRunway` jets per operational runway with turn-radius steering, tracers and bombs; runways are placed on any own cell via `buildAirport(s, id, cell)` and Studio `sites` of kind `airport` — air visuals never mutate sim state or the air bonus.
+- Bombing damage is the pure `airRaids(s)` step in `air.ts` (front-line division loss, missile crater record, `Empire.airRaid` cell); `airShow.ts` only steers bombers at that cell — keeps raids deterministic for workers and multiplayer.

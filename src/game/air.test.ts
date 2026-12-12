@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { AIR, airEra, airMult, airPower, buildAirport, planesOf, setAirPatrol } from "./air";
+import { AIR, airEra, airMult, airPower, airRaids, buildAirport, planesOf, setAirPatrol } from "./air";
 import type { GameState } from "./state";
 
 /** Two countries on a 100-wide strip: 0 owns the left half, 1 the right. Each starts with one airfield unless told otherwise. */
@@ -63,13 +63,26 @@ describe("air support", () => {
     expect(setAirPatrol(t, 0, -1)).toBe("Air force on general cover");
     expect(t.empires[0]!.airPatrol).toBeUndefined();
   });
-  it("a runway can be placed on any own cell, never on foreign land, and fields 3 planes", () => {
+  it("a runway can be placed on any own cell, never on foreign land, and fields 5 planes", () => {
     const s = st("1960-01-01", 900, 100, 5, false);
     s.empires[0]!.troops = 1000;
     expect(buildAirport(s, 0, 5 * 100 + 80)).toBe("Place the runway on your own land");
     expect(buildAirport(s, 0, 5 * 100 + 3)).toBe(5 * 100 + 3);
     expect(buildAirport(s, 0, 5 * 100 + 3)).toBe("A runway is already there");
-    expect(planesOf(s, 0)).toBe(3);
+    expect(planesOf(s, 0)).toBe(5);
     expect(planesOf(s, 1)).toBe(0);
+  });
+  it("a bombing raid takes 5% of a front-line division and leaves a missile crater; no runway, no raid", () => {
+    const s = st("1960-01-01", 900, 900, 5), cell = 20 * 100 + 51;
+    const div = { id: 1, army: -1, empire: 1, cell, strength: 40, fighting: true };
+    Object.assign(s, { tick: AIR.raidEvery, wars: new Map([[1, 0]]), offensives: [], tokens: { divisions: [div] } });
+    s.empires[1]!.airports = [];
+    airRaids(s);
+    expect(div.strength).toBeCloseTo(38);
+    expect(s.empires[1]!.troops).toBeCloseTo(98);
+    expect(s.missiles!.craters).toHaveLength(1);
+    expect(s.missiles!.craters[0]!.cell).toBe(cell);
+    expect(s.empires[0]!.airRaid).toBe(cell);
+    expect(s.empires[0]!.troops).toBe(100); // B has no runway, so A is not bombed
   });
 });
