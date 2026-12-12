@@ -70,4 +70,17 @@ describe('confirmed multiplayer waypoint playback', () => {
     motion.sample('d1', 1, 1000, { x: 0, y: 0 });
     expect(motion.sample('d1', 2, 0, point)).toEqual(point);
   });
+  it('solo: keeps a marching unit moving every frame between its steps', () => {
+    const motion = new UnitMotion(), world = {};
+    const draw = (tick: number, now: number, x: number) => { motion.begin(world, tick, now); return motion.sample('d1', tick, now, { x, y: 0 }).x; };
+    draw(1, 1000, 0);
+    draw(2, 1100, 1); // first step: one tick long
+    draw(3, 1200, 1); draw(4, 1300, 1);
+    expect(draw(5, 1400, 2)).toBe(1); // next step 300 ms later: glides for 300 ms, not 100
+    expect(draw(5, 1550, 2)).toBeCloseTo(1.5);
+    expect(draw(6, 1650, 2)).toBeCloseTo(1 + 250 / 300);
+    expect(draw(7, 1700, 3)).toBeCloseTo(2);
+    expect(draw(7, 1850, 3)).toBeCloseTo(2.5);
+    expect(draw(7, 9000, 3)).toBe(3); // paused or halted: rests on the confirmed cell
+  });
 });

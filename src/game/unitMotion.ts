@@ -7,7 +7,7 @@ export function combatReadiness(point: MotionPoint, id: number, now: number, fig
   return { x: point.x + Math.sin(phase) * 0.12, y: point.y + Math.sin(phase * 0.73) * 0.12 };
 }
 interface Waypoint extends MotionPoint { at: number }
-interface Track { tick: number; lastAt: number; points: Waypoint[] }
+interface Track { tick: number; lastAt: number; movedAt: number; points: Waypoint[] }
 
 export class UnitMotion {
   private tracks = new Map<string, Track>();
@@ -16,6 +16,8 @@ export class UnitMotion {
   private packetAt = -1;
   private packetMs = 100;
   private delay: number;
+  /** Solo play: stretch each step over the unit's own marching pace so it never rests between steps. */
+  private continuous = false;
   /** A playback buffer absorbs packet jitter; never predicts unconfirmed movement. */
   constructor(private readonly baseDelay = 100) { this.delay = baseDelay; }
 
@@ -40,6 +42,7 @@ export class UnitMotion {
       this.delay = this.baseDelay;
       this.packetAt = -1;
     }
+    this.continuous = !networked && now > 0;
     this.world = world;
     this.tick = tick;
   }
@@ -70,7 +73,7 @@ export class UnitMotion {
   sample(key: string, tick: number, now: number, target: MotionPoint, route?: readonly MotionPoint[]): MotionPoint {
     let track = this.tracks.get(key);
     if (!track || now === 0) {
-      track = { tick, lastAt: now, points: [{ ...target, at: now }] };
+      track = { tick, lastAt: now, movedAt: -1, points: [{ ...target, at: now }] };
       this.tracks.set(key, track);
       return target;
     }
@@ -80,6 +83,21 @@ export class UnitMotion {
       // Teleports/recovery snapshots must not draw a column crossing unrelated land.
       if (Math.hypot(last.x - target.x, last.y - target.y) > 40) {
         track.points = [{ ...target, at: now }];
+      } else if (this.continuous) {
+        if (last.x !== target.x || last.y !== target.y) {
+          const tickMs = Math.max(16, now - track.lastAt), since = now - track.movedAt;
+          // Marching: the step lasts as long as the previous one took. Fresh start: one tick.
+          const span = track.movedAt >= 0 && since <= 1500 ? Math.max(tickMs, since) : Math.min(tickMs, 600);
+          const steps = route?.length ? route : [target];
+          const start = Math.min(Math.max(last.at, now), now + 600);
+          if (last.at < start) track.points.push({ x: last.x, y: last.y, at: start });
+          for (let i = 0; i < steps.length; i++) {
+            const point = steps[i];
+            if (point) track.points.push({ ...point, at: start + span * (i + 1) / steps.length });
+          }
+          if (track.points.length > 128) track.points.splice(0, track.points.length - 128);
+          track.movedAt = now;
+        }
       } else {
         const steps = route?.length ? route : [target];
         const start = track.lastAt;
@@ -93,7 +111,7 @@ export class UnitMotion {
       track.tick = tick;
       track.lastAt = now;
     }
-    const time = now - this.delay;
+    const time = this.continuous ? now : now - this.delay;
     while (track.points.length > 2 && (track.points[1]?.at ?? Infinity) <= time) track.points.shift();
     const a = track.points[0], b = track.points[1];
     if (!a) return target;

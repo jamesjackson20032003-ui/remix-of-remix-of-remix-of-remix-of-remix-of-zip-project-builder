@@ -1370,7 +1370,7 @@ export function drawOverlay(
     if (!col) continue;
     const color = `rgb(${col.join(",")})`;
     const motionKey = `f${f.id}`; scratch.motionSeen.add(motionKey);
-    const fp = ui.online ? scratch.motion.sampleGrid(motionKey, s.tick, now, cell, t.w, f.path, head) : { x: px(cell), y: py(cell) };
+    const fp = scratch.motion.sampleGrid(motionKey, s.tick, now, cell, t.w, f.path, head);
     const own = f.empire === 0 && !s.spectator;
     ctx.save();
     if (own || s.debug) {
