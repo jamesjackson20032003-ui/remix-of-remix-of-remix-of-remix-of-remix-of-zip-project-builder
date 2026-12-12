@@ -23,7 +23,10 @@ export function createGoods(): GoodsState {
   return { stock: emptyAmounts(), produced: emptyAmounts(), consumed: emptyAmounts(), prices: { ...CONFIG.goods.basePrice }, market: createEquipmentMarket() };
 }
 
+const goodsChecked = new WeakMap<GoodsState, number>();
 export function ensureGoods(s: GameState): GoodsState {
+  // Combat asks for stocks per cell fought over; only re-check when the country list changes.
+  if (s.goods && s.treasury && goodsChecked.get(s.goods) === s.empires.length) return s.goods;
   s.goods ??= createGoods();
   ensureTreasury(s);
   for (const e of s.empires) for (const good of GOODS) {
@@ -31,6 +34,7 @@ export function ensureGoods(s: GameState): GoodsState {
     s.goods.produced[good][e.id] ??= 0;
     s.goods.consumed[good][e.id] ??= 0;
   }
+  goodsChecked.set(s.goods, s.empires.length);
   return s.goods;
 }
 

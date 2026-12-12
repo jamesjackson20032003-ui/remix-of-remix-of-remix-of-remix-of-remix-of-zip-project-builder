@@ -20,7 +20,14 @@ export function factionOf(s: GameState, id: number): Faction | null {
   return factionsOf(s).find((f) => f.members.includes(root)) ?? null;
 }
 
+const quick = new WeakMap<GameState, string>();
 function build(s: GameState) {
+  // Cheap same-day check first; the full key below is rebuilt at most once per day or diplomatic change.
+  let alive = 0; for (const e of s.empires) if (e.alive) alive++;
+  const q = `${s.tick}|${s.empires.length}|${alive}|${s.allies.size}|${s.overlord?.size ?? 0}|${s.empires[0]?.name ?? ""}`;
+  const prev = cache.get(s);
+  if (prev && quick.get(s) === q) return prev;
+  quick.set(s, q);
   const key = `${s.empires.length}|${s.empires[0]?.name ?? ""}|${[...s.allies].sort().join(",")}|${s.empires.map((e) => (e.alive ? 1 : 0)).join("")}|${[...(s.overlord ?? [])].join(",")}|${Math.floor(s.tick / 50)}`;
   const hit = cache.get(s);
   if (hit && hit.key === key) return hit;

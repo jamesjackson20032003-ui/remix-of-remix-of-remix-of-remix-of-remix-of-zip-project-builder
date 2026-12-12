@@ -338,7 +338,8 @@ export function moveCivilians(s: GameState, from: number, to: number, amount: nu
   }
   const motions = d.movements ?? (d.movements = []);
   motions.push({ from, to, amount, tick: s.tick });
-  if (motions.length > 320) motions.splice(0, motions.length - 320);
+  // Trim in batches: a splice per refugee hop was the top cost of a wartime day.
+  if (motions.length > 640) motions.splice(0, motions.length - 320);
 }
 /** Local road-biased flight, one connected land cell at a time, including foreign sanctuary. */
 export function displacePopulation(s: GameState, center: number, radius: number, share: number, threatOwner = -1, sources?: ReadonlySet<number>, origin = center): number {
@@ -348,7 +349,9 @@ export function displacePopulation(s: GameState, center: number, radius: number,
   const ox = origin % w, oy = Math.floor(origin / w);
   const transfers: { from: number; to: number; amount: number }[] = [];
   for (let y = Math.max(0, cy-r); y <= Math.min(h-1, cy+r); y++) for (let x = Math.max(0, cx-r); x <= Math.min(w-1, cx+r); x++) {
-    const c = y*w+x, dist = Math.hypot(x-ox,y-oy), pop = d.people[c] ?? 0;
+    const c = y*w+x, pop = d.people[c] ?? 0;
+    if (pop <= 0) continue;
+    const dist = Math.hypot(x-ox,y-oy);
     if (!civilianLand(s,c) || (r > 0 && Math.hypot(x-cx,y-cy) > r) || pop <= 0 || (sources && !sources.has(s.owner[c])) || (threatOwner >= 0 && s.owner[c] === threatOwner)) continue;
     let target = -1, best = -Infinity;
     const cap = s.capital[s.owner[c]] ?? -1, cpx = cap % w, cpy = Math.floor(cap / w);

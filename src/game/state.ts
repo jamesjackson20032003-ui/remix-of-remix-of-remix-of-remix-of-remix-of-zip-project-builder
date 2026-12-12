@@ -841,7 +841,7 @@ export function capture(s: GameState, c: number, f: number) {
     const loss = e.troops / Math.max(1, e.cells) * 0.35 * biomeCombat(s, f, o, c).defenderLoss;
     e.troops -= loss;
     recordMilitaryLoss(s, o, loss, f);
-    if (isAtWar(s, o, f)) displacePopulation(s, c, 3, 0.28, f);
+    if (isAtWar(s, o, f)) displacePopulation(s, c, 2, 0.28, f);
     e.cells--;
     s.lastLost[o] = s.tick;
     if (e.cells <= 0) eliminate(s, o);
