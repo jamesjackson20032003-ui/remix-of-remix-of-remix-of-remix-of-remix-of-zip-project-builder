@@ -87,8 +87,10 @@ export function attachSoloSimulation(g: GameState, options: Options): SoloSimula
       kind: 'init', epoch, state: warm ? rest : { ...rest, t }, scenarioId: sc.id,
       ...(!warm && sc.custom ? { map: sc.custom as CustomMapData } : {}),
     };
-    worker.postMessage(request);
+    { const rows: [string, number][] = []; const walk = (o: Record<string, unknown>, pre: string, depth: number) => { for (const [k, v] of Object.entries(o)) { const a = performance.now(); try { structuredClone(v); } catch { /* */ } const ms = performance.now() - a; rows.push([pre + k, ms]); if (ms > 8 && depth < 2 && v && typeof v === 'object' && Object.getPrototypeOf(v) === Object.prototype) walk(v as Record<string, unknown>, pre + k + '.', depth + 1); } }; walk(rest as Record<string, unknown>, '', 0); rows.sort((x, y) => y[1] - x[1]); console.log('PROBE keys ' + g.t.w + 'x' + g.t.h + ' ' + rows.slice(0, 16).map((r) => r[0] + ':' + r[1].toFixed(0)).join(' ')); }
+    const p0 = performance.now(); worker.postMessage(request); console.log('PROBE post', (performance.now() - p0).toFixed(0));
     sentTerrain = t; sentScenario = sc.id;
+    return warm;
   };
   try { sendInit(); }
   catch { dispose(); return null; }
@@ -109,7 +111,10 @@ export function attachSoloSimulation(g: GameState, options: Options): SoloSimula
     restart() {
       if (!alive || !suspended) return;
       suspended = false; epoch++; lastPlay = ''; reader = new SnapshotReader();
-      try { sendInit(); }
+      try {
+        // A warm hand-over is not echoed back: the worker continues from this world, so the reader starts on it too.
+        if (sendInit()) { reader.seed(g, 1, true); options.onUpdate(true); }
+      }
       catch { options.onError('Background simulation unavailable — using the normal game loop'); dispose(); }
     },
     dispose,

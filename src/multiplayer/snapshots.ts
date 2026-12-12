@@ -57,6 +57,8 @@ export class SnapshotWriter {
     }
     return view;
   }
+  /** Adopts `game` as the world the receiver already holds (it sent it): the next snapshot is a delta from it. */
+  rebase(game: GameState) { this.next(game, false, true); this.seq = 1; }
   next(game: GameState, full = false, includeDemography = this.includeDemography): Snapshot {
     const { t: _t, sc: _sc, stamp: _stamp, stampN: _stampN, ...source } = game;
     if (!includeDemography) delete source.demography;
@@ -153,9 +155,9 @@ export class SnapshotReader {
   private state: State = {};
   get currentSeq() { return this.seq; }
   /** Seeds the reader from a freshly loaded keyframe so the next delta patches directly onto its grids. */
-  seed(game: GameState, seq: number) {
-    const { t: _t, sc: _sc, stamp: _stamp, stampN: _stampN, demography: _demography, ...source } = game;
-    this.state = { ...source };
+  seed(game: GameState, seq: number, withDemography = false) {
+    const { t: _t, sc: _sc, stamp: _stamp, stampN: _stampN, demography, ...source } = game;
+    this.state = withDemography && demography ? { ...source, demography } : { ...source };
     this.seq = seq;
   }
   apply(packet: Snapshot): State | null {

@@ -693,10 +693,14 @@ export function Game() {
       old?.dispose();
       soloAfter = performance.now() + 100;
     };
+    let soloSince = 0;
     const restartSolo = () => {
       if (!solo) return;
+      const now = performance.now();
+      if (!soloAfter) soloSince = now;
       solo.suspend();
-      soloAfter = performance.now() + 30;
+      // Repeated taps and slider drags may extend the hand-over, but never hold the clock beyond 150 ms.
+      soloAfter = Math.min(now + 30, soloSince + 150);
     };
     const ensureSolo = (now: number) => {
       if (solo) {

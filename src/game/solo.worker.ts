@@ -23,6 +23,8 @@ let writer = new SnapshotWriter(true, true);
 let playing = false, suspended = false, speed = 1, pace: FlowPace = 'Steady', epoch = 0;
 let tickAccum = 0, flowTime = 0, dirty = false;
 let last = performance.now(), lastDemography = 0;
+// Game time owed across an order hand-over, so a tap never costs the clock a day.
+let carry = 0, suspendAt = 0;
 const LOOP_MS = 16;
 const MAX_TICKS = 2;
 const MAX_BACKLOG = 4;
@@ -76,7 +78,7 @@ setInterval(() => {
 self.onmessage = (event: MessageEvent<SoloWorkerRequest>) => {
   const message = event.data;
   try {
-    if (message.kind === 'init') {
+    if (message.kind === 'init') { const i0 = performance.now(); console.log('PROBE init start, since suspend', (i0 - last).toFixed(0));
       const warm = !message.state.t && game && keptScenario?.id === message.scenarioId;
       const sc = warm ? keptScenario!.sc : message.map ? customScenario(message.map) : scenarioById(message.scenarioId);
       const t = message.state.t ?? (warm ? game!.t : undefined);
@@ -89,22 +91,32 @@ self.onmessage = (event: MessageEvent<SoloWorkerRequest>) => {
         stamp: new Int32Array(state.t.w * state.t.h),
         stampN: 0,
       } as GameState;
-      writer = new SnapshotWriter(true, true);
       epoch = message.epoch;
       playing = false; suspended = false;
-      tickAccum = 0; flowTime = 0; dirty = true; last = performance.now(); lastDemography = 0;
-      publish();
+      tickAccum = 0; flowTime = 0; last = performance.now();
+      if (warm) {
+        // The screen sent this exact world, so nothing is echoed back: only the delta baseline moves.
+        writer.rebase(game); game.flow.dirty.clear(); dirty = false; lastDemography = last; console.log('PROBE warm init', (performance.now() - i0).toFixed(0));
+      } else {
+        writer = new SnapshotWriter(true, true);
+        dirty = true; lastDemography = 0; carry = 0; suspendAt = 0;
+        publish();
+      }
       return;
     }
     if (message.kind === 'suspend') {
-      suspended = true; playing = false; tickAccum = 0; flowTime = 0; last = performance.now();
+      last = performance.now();
+      if (playing && !suspended) { carry = tickAccum; suspendAt = last; }
+      suspended = true; playing = false; tickAccum = 0; flowTime = 0;
       return;
     }
     if (suspended) return;
     playing = message.playing === true;
     speed = [0.5, 1, 2, 4, 8].includes(message.speed) ? message.speed : 1;
     pace = Object.hasOwn(CONFIG.flowPaces, message.pace) ? message.pace : 'Steady';
-    tickAccum = 0; flowTime = 0; last = performance.now();
+    last = performance.now();
+    tickAccum = playing && suspendAt ? Math.min(MAX_BACKLOG, carry + Math.min(250, last - suspendAt) / 1000 * CONFIG.ticksPerSec * speed) : 0;
+    console.log('PROBE play', playing, tickAccum.toFixed(2), carry.toFixed(2)); carry = 0; suspendAt = 0; flowTime = 0;
   } catch (error) {
     playing = false;
     self.postMessage({ kind: 'error', text: error instanceof Error ? error.message : 'Background simulation unavailable' });
